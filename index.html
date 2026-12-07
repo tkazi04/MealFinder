@@ -33,6 +33,11 @@
 
     <p id="status" role="status"></p>
     <section id="results" aria-label="Matching meals"></section>
+    <section aria-labelledby="favorites-heading">
+      <h2 id="favorites-heading">Your favorites</h2>
+      <p id="favorites-status" role="status"></p>
+      <ul id="favorites-list"></ul>
+    </section>
 
     <dialog id="recipe" aria-labelledby="recipe-name">
       <form method="dialog"><button>Close</button></form>
@@ -43,6 +48,12 @@
         <ul id="ingredients"></ul>
         <h3>Instructions</h3>
         <p id="instructions"></p>
+        <form id="save-favorite">
+          <p><label for="favorite-note">Recipe note (optional)</label>
+          <textarea id="favorite-note" maxlength="1000" rows="3"></textarea></p>
+          <button type="submit">Save favorite</button>
+        </form>
+        <p id="save-status" role="status"></p>
       </div>
     </dialog>
   </main>
@@ -143,6 +154,7 @@
 
         instructions.textContent = details.strInstructions || "No instructions available.";
         recipeStatus.textContent = "";
+        prepareFavorite(details);
         recipeDetails.hidden = false;
       } catch (error) {
         if (recipeRequest === request && recipe.open) {
@@ -150,6 +162,101 @@
         }
       }
     }
+    const saveForm = document.querySelector("#save-favorite");
+const noteField = document.querySelector("#favorite-note");
+const saveStatus = document.querySelector("#save-status");
+const favoritesStatus = document.querySelector("#favorites-status");
+const favoritesList = document.querySelector("#favorites-list");
+
+let activeMeal;
+let favorites = [];
+
+function prepareFavorite(meal) {
+  activeMeal = meal;
+  noteField.value = favorites.find((item) => item.id === meal.idMeal)?.notes ?? "";
+  saveStatus.textContent = "";
+}
+
+async function loadFavorites() {
+  try {
+    const data = await getJson("/api/favorites");
+    favorites = data.favorites;
+    favoritesList.replaceChildren();
+    favoritesStatus.textContent = favorites.length ? "" : "No favorites yet.";
+
+    for (const favorite of favorites) {
+      const item = document.createElement("li");
+      const name = document.createElement("button");
+      name.type = "button";
+      name.textContent = favorite.name;
+      name.addEventListener("click", () => showRecipe({
+        idMeal: favorite.id,
+        strMeal: favorite.name
+      }));
+
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.textContent = "Remove";
+      remove.setAttribute("aria-label", `Remove ${favorite.name} from favorites`);
+      remove.addEventListener("click", async () => {
+        remove.disabled = true;
+        try {
+          const response = await fetch(
+            `/api/favorites/${encodeURIComponent(favorite.id)}`,
+            { method: "DELETE" }
+          );
+          if (!response.ok) throw new Error("Could not remove favorite.");
+          await loadFavorites();
+        } catch (error) {
+          favoritesStatus.textContent = error.message;
+          remove.disabled = false;
+        }
+      });
+
+      item.append(name, " ", remove);
+      if (favorite.notes) {
+        const note = document.createElement("p");
+        note.textContent = favorite.notes;
+        item.append(note);
+      }
+      favoritesList.append(item);
+    }
+  } catch {
+    favoritesStatus.textContent = "Could not load favorites. Refresh to try again.";
+  }
+}
+
+saveForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!activeMeal) return;
+
+  const meal = activeMeal;
+  const saveButton = saveForm.querySelector("button");
+  saveButton.disabled = true;
+
+  try {
+    const response = await fetch("/api/favorites", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        id: meal.idMeal,
+        name: meal.strMeal,
+        image: meal.strMealThumb ?? "",
+        notes: noteField.value
+      })
+    });
+
+    if (!response.ok) throw new Error("Could not save favorite. Try again.");
+    if (activeMeal === meal) saveStatus.textContent = "Favorite saved.";
+    await loadFavorites();
+  } catch (error) {
+    if (activeMeal === meal) saveStatus.textContent = error.message;
+  } finally {
+    saveButton.disabled = false;
+  }
+});
+
+loadFavorites();
   </script>
 </body>
 </html>
